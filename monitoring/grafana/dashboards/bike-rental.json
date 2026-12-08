@@ -1,0 +1,84 @@
+{
+  "uid": "bike-rental",
+  "title": "Мониторинг аренды велосипедов",
+  "tags": ["bike-rental"],
+  "schemaVersion": 39,
+  "time": {"from": "now-15m", "to": "now"},
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Всего операций",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "bike-rental-prometheus"},
+      "fieldConfig": {"defaults": {"decimals": 0, "color": {"mode": "fixed", "fixedColor": "blue"}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "application_operations_total{job=\"bike-rental\"}", "instant": true, "range": false}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Успешные операции",
+      "type": "stat",
+      "gridPos": {"x": 8, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "bike-rental-prometheus"},
+      "fieldConfig": {"defaults": {"decimals": 0, "color": {"mode": "fixed", "fixedColor": "green"}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "application_operations_success_total{job=\"bike-rental\"}", "instant": true, "range": false}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Ошибки и отказы",
+      "type": "stat",
+      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "bike-rental-prometheus"},
+      "fieldConfig": {"defaults": {"decimals": 0, "color": {"mode": "fixed", "fixedColor": "orange"}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "application_operations_error_total{job=\"bike-rental\"}", "instant": true, "range": false}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Операции во времени",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 5, "w": 16, "h": 10},
+      "datasource": {"type": "prometheus", "uid": "bike-rental-prometheus"},
+      "fieldConfig": {
+        "defaults": {"decimals": 0, "min": 0, "custom": {"lineInterpolation": "stepAfter"}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "application_operations_total{job=\"bike-rental\"}", "legendFormat": "Всего"},
+        {"refId": "B", "expr": "application_operations_success_total{job=\"bike-rental\"}", "legendFormat": "Успешные"},
+        {"refId": "C", "expr": "application_operations_error_total{job=\"bike-rental\"}", "legendFormat": "Ошибки и отказы"}
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Результаты аренды",
+      "type": "stat",
+      "gridPos": {"x": 16, "y": 5, "w": 8, "h": 10},
+      "datasource": {"type": "prometheus", "uid": "bike-rental-prometheus"},
+      "fieldConfig": {"defaults": {"decimals": 0}, "overrides": []},
+      "options": {"orientation": "vertical", "textMode": "value_and_name"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "bike_rentals_total{job=\"bike-rental\",outcome=\"started\"}",
+          "legendFormat": "Выдано велосипедов",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "bike_rentals_total{job=\"bike-rental\",outcome=\"unavailable\"}",
+          "legendFormat": "Отказов из-за недоступности",
+          "instant": true,
+          "range": false
+        }
+      ]
+    }
+  ]
+}

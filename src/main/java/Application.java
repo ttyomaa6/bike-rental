@@ -2,16 +2,25 @@ import model.Bicycle;
 import model.BicycleStatus;
 import model.Customer;
 import model.Rental;
+import monitoring.MonitoringServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import repository.InMemoryRentalRepository;
 import repository.RentalRepository;
 import service.RentalService;
 
+import java.io.IOException;
+
 public class Application {
     private static final Logger LOGGER = LoggerFactory.getLogger(Application.class);
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        if (args.length > 0 && "--monitoring".equals(args[0])) {
+            String host = args.length > 1 ? args[1] : "127.0.0.1";
+            MonitoringServer.start(host);
+            return;
+        }
+
         RentalRepository repository = new InMemoryRentalRepository();
         RentalService service = new RentalService(repository);
 

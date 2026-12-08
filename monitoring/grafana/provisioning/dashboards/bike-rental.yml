@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: bike-rental
+    type: file
+    options:
+      path: /etc/grafana/dashboards
