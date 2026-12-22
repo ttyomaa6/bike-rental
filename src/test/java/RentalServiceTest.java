@@ -2,7 +2,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import config.ApplicationConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.UUID;
 import model.Bicycle;
 import model.BicycleStatus;
 import model.Customer;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import repository.InMemoryRentalRepository;
 import repository.RentalRepository;
+import service.RentalRejectedException;
 import service.RentalService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,7 +34,7 @@ class RentalServiceTest {
     void setUp() {
         repository = new InMemoryRentalRepository();
         registry = new SimpleMeterRegistry();
-        service = new RentalService(repository, registry);
+        service = new RentalService(repository, registry, new ApplicationConfig("test", 2, 6));
         serviceLogger = (Logger) LoggerFactory.getLogger(RentalService.class);
         logEvents = new ListAppender<>();
         logEvents.start();
@@ -43,6 +46,58 @@ class RentalServiceTest {
         serviceLogger.detachAppender(logEvents);
         logEvents.stop();
         registry.close();
+    }
+
+    @Test
+    void enforcesCapacityAndReleasesBikeAfterReturn() {
+        service = new RentalService(repository, registry, new ApplicationConfig("dev", 1, 2));
+        Customer customer = new Customer(1, "Анна");
+        Bicycle first = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
+        Bicycle second = new Bicycle(11, "Горный", BicycleStatus.AVAILABLE);
+
+        assertEquals(2, service.rent(customer, first, 2).getHours());
+        assertThrows(RentalRejectedException.class, () -> service.rent(customer, second));
+        assertEquals(BicycleStatus.AVAILABLE, second.getStatus());
+        assertEquals(1, repository.activeRentalCount());
+        service.returnBicycle(first);
+        assertTrue(service.rent(customer, second).isActive());
+    }
+
+    @Test
+    void rejectsInvalidDurationWithoutTakingABicycle() {
+        Customer customer = new Customer(1, "Анна");
+        Bicycle bicycle = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
+
+        assertThrows(RentalRejectedException.class, () -> service.rent(customer, bicycle, 0));
+        assertThrows(RentalRejectedException.class, () -> service.rent(customer, bicycle, -1));
+        assertThrows(RentalRejectedException.class, () -> service.rent(customer, bicycle, 7));
+        assertEquals(0, repository.activeRentalCount());
+        assertEquals(6, service.rent(customer, bicycle, 6).getHours());
+    }
+
+    @Test
+    void rejectsAnyRentalWhenFleetIsEmpty() {
+        service = new RentalService(repository, registry, new ApplicationConfig("test", 0, 6));
+        Customer customer = new Customer(1, "Анна");
+        Bicycle bicycle = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
+        assertThrows(RentalRejectedException.class, () -> service.rent(customer, bicycle));
+        assertEquals(0, repository.activeRentalCount());
+    }
+
+    @Test
+    void earlyReturnRequiresSecretAndDoesNotLogIt() {
+        Bicycle bicycle = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
+        Rental rental = service.rent(new Customer(1, "Анна"), bicycle, 3);
+        assertThrows(RentalRejectedException.class, () -> service.finishEarly(bicycle, null));
+        assertThrows(RentalRejectedException.class, () -> service.finishEarly(bicycle, "  "));
+        assertTrue(rental.isActive());
+
+        String token = UUID.randomUUID().toString();
+        service.finishEarly(bicycle, token);
+        assertFalse(rental.isActive());
+        assertEquals(BicycleStatus.AVAILABLE, bicycle.getStatus());
+        assertEquals(0, repository.activeRentalCount());
+        assertFalse(logEvents.list.stream().anyMatch(event -> event.getFormattedMessage().contains(token)));
     }
 
     @Test
@@ -115,7 +170,8 @@ class RentalServiceTest {
 
     @Test
     void doesNotChangeBicycleStatusWhenRentalCannotBeSaved() {
-        RentalService failingService = new RentalService(new FailingRentalRepository(), registry);
+        RentalService failingService = new RentalService(new FailingRentalRepository(), registry,
+                new ApplicationConfig("test", 2, 6));
         Customer customer = new Customer(1, "Анна");
         Bicycle bicycle = new Bicycle(12, "Шоссейный", BicycleStatus.AVAILABLE);
 

@@ -1,5 +1,6 @@
 package service;
 
+import config.ApplicationConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import model.Bicycle;
@@ -15,21 +16,31 @@ public class RentalService {
 
     private final RentalRepository repository;
     private final RentalMetrics metrics;
+    private final ApplicationConfig config;
 
-    public RentalService(RentalRepository repository) {
-        this(repository, new SimpleMeterRegistry());
+    public RentalService(RentalRepository repository, ApplicationConfig config) {
+        this(repository, new SimpleMeterRegistry(), config);
     }
 
-    public RentalService(RentalRepository repository, MeterRegistry registry) {
+    public RentalService(RentalRepository repository, MeterRegistry registry, ApplicationConfig config) {
         this.repository = repository;
+        this.config = config;
         metrics = new RentalMetrics(registry);
     }
 
     public Rental rent(Customer customer, Bicycle bicycle) {
-        return metrics.recordOperation(() -> rentBicycle(customer, bicycle));
+        return rent(customer, bicycle, 1);
     }
 
-    private Rental rentBicycle(Customer customer, Bicycle bicycle) {
+    public Rental rent(Customer customer, Bicycle bicycle, int hours) {
+        return metrics.recordOperation(() -> rentBicycle(customer, bicycle, hours));
+    }
+
+    private Rental rentBicycle(Customer customer, Bicycle bicycle, int hours) {
+        if (hours < 1 || hours > config.maxHours()) {
+            LOGGER.warn("Отказ в аренде: срок {} ч. вне диапазона от 1 до {} ч.", hours, config.maxHours());
+            throw new RentalRejectedException("Недопустимая продолжительность аренды");
+        }
         LOGGER.info("Получен запрос на аренду: клиент {} ({}), велосипед {} ({})",
                 customer.getId(), customer.getName(), bicycle.getId(), bicycle.getModel());
 
@@ -45,7 +56,12 @@ public class RentalService {
             throw new RentalRejectedException("Велосипед уже арендован и не может быть выдан");
         }
 
-        Rental rental = new Rental(repository.nextId(), customer.getId(), bicycle.getId());
+        if (repository.activeRentalCount() >= config.availableBicycles()) {
+            metrics.recordUnavailableBicycle();
+            LOGGER.warn("Отказ в аренде: нет доступных велосипедов");
+            throw new RentalRejectedException("Нет доступных велосипедов");
+        }
+        Rental rental = new Rental(repository.nextId(), customer.getId(), bicycle.getId(), hours);
         try {
             repository.save(rental);
         } catch (RuntimeException exception) {
@@ -58,6 +74,15 @@ public class RentalService {
         LOGGER.info("Аренда {} создана: велосипед {} выдан клиенту {}",
                 rental.getId(), bicycle.getId(), customer.getId());
         return rental;
+    }
+
+    public void finishEarly(Bicycle bicycle, String adminToken) {
+        if (adminToken == null || adminToken.isBlank()) {
+            LOGGER.warn("Досрочное завершение отклонено: не задан секрет администратора");
+            throw new RentalRejectedException("Не задан секрет администратора");
+        }
+        returnBicycle(bicycle);
+        LOGGER.info("Администратор досрочно завершил аренду велосипеда {}", bicycle.getId());
     }
 
     public void returnBicycle(Bicycle bicycle) {

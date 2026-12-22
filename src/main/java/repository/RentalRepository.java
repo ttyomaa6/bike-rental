@@ -9,5 +9,7 @@ public interface RentalRepository {
 
     void closeActiveRental(int bicycleId);
 
+    int activeRentalCount();
+
     int nextId();
 }

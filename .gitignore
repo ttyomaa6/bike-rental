@@ -7,3 +7,5 @@ lib/
 .project
 .settings/
 logs/
+.env
+config/*.local.properties

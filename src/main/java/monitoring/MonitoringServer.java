@@ -3,6 +3,7 @@ package monitoring;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import config.ApplicationConfig;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import model.Bicycle;
@@ -29,10 +30,10 @@ public final class MonitoringServer {
     private MonitoringServer() {
     }
 
-    public static void start(String host) throws IOException {
+    public static void start(String host, ApplicationConfig config) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(host, PORT), 0);
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-        RentalService service = new RentalService(new InMemoryRentalRepository(), registry);
+        RentalService service = new RentalService(new InMemoryRentalRepository(), registry, config);
         Customer customer = new Customer(1, "Анна");
         Bicycle bicycle = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
 

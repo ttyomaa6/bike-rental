@@ -3,6 +3,10 @@ name: bike-rental-lr6
 services:
   app:
     build: .
+    environment:
+      APP_CONFIG: /app/config/app.properties
+    volumes:
+      - ./config/${APP_ENV:-dev}.properties:/app/config/app.properties:ro
     ports:
       - "127.0.0.1:8081:8081"
 

@@ -1,3 +1,4 @@
+import config.ApplicationConfig;
 import model.Bicycle;
 import model.BicycleStatus;
 import model.Customer;
@@ -7,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import repository.InMemoryRentalRepository;
 import repository.RentalRepository;
+import service.RentalRejectedException;
 import service.RentalService;
 
 import java.io.IOException;
@@ -15,36 +17,46 @@ public class Application {
     private static final Logger LOGGER = LoggerFactory.getLogger(Application.class);
 
     public static void main(String[] args) throws IOException {
+        ApplicationConfig config = ApplicationConfig.load();
         if (args.length > 0 && "--monitoring".equals(args[0])) {
             String host = args.length > 1 ? args[1] : "127.0.0.1";
-            MonitoringServer.start(host);
+            MonitoringServer.start(host, config);
             return;
         }
 
         RentalRepository repository = new InMemoryRentalRepository();
-        RentalService service = new RentalService(repository);
+        RentalService service = new RentalService(repository, config);
 
         Customer anna = new Customer(1, "Анна");
         Customer ivan = new Customer(2, "Иван");
         Bicycle cityBike = new Bicycle(10, "Городской", BicycleStatus.AVAILABLE);
         Bicycle mountainBike = new Bicycle(11, "Горный", BicycleStatus.MAINTENANCE);
 
-        LOGGER.info("Сценарий 1: аренда свободного велосипеда");
-        Rental rental = service.rent(anna, cityBike);
-        LOGGER.info("Результат: велосипед {} выдан клиенту {}", rental.getBicycleId(), anna.getName());
-
-        LOGGER.info("Сценарий 2: повторная аренда уже арендованного велосипеда");
-        try {
-            service.rent(ivan, cityBike);
-        } catch (IllegalStateException exception) {
-            LOGGER.info("Результат: {}", exception.getMessage());
+        if (!tryRent(service, anna, cityBike, 3)) {
+            tryRent(service, anna, cityBike, 1);
         }
+        tryRent(service, ivan, cityBike, 1);
+        tryRent(service, anna, mountainBike, 1);
+        tryRent(service, ivan, new Bicycle(12, "Складной", BicycleStatus.AVAILABLE), 1);
+        tryRent(service, anna, new Bicycle(13, "Дорожный", BicycleStatus.AVAILABLE), 1);
 
-        LOGGER.info("Сценарий 3: аренда велосипеда на обслуживании");
+        if (repository.hasActiveRental(cityBike.getId())) {
+            try {
+                service.finishEarly(cityBike, System.getenv("RENTAL_ADMIN_TOKEN"));
+            } catch (RentalRejectedException exception) {
+                LOGGER.info("Досрочное завершение пропущено: {}", exception.getMessage());
+            }
+        }
+    }
+
+    private static boolean tryRent(RentalService service, Customer customer, Bicycle bicycle, int hours) {
         try {
-            service.rent(anna, mountainBike);
-        } catch (IllegalStateException exception) {
-            LOGGER.info("Результат: {}", exception.getMessage());
+            Rental rental = service.rent(customer, bicycle, hours);
+            LOGGER.info("Велосипед {} выдан клиенту {} на {} ч.", rental.getBicycleId(), customer.getName(), hours);
+            return true;
+        } catch (RentalRejectedException exception) {
+            LOGGER.info("Отказ: велосипед {}, срок {} ч. — {}", bicycle.getId(), hours, exception.getMessage());
+            return false;
         }
     }
 }

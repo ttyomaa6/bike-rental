@@ -35,6 +35,11 @@ public class InMemoryRentalRepository implements RentalRepository {
     }
 
     @Override
+    public int activeRentalCount() {
+        return (int) rentals.stream().filter(Rental::isActive).count();
+    }
+
+    @Override
     public int nextId() {
         return nextId++;
     }

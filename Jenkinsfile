@@ -7,6 +7,7 @@ pipeline {
     }
 
     parameters {
+        choice(name: 'ENVIRONMENT', choices: ['dev', 'test'], description: 'Окружение приложения')
         booleanParam(
             name: 'RUN_CONDITIONAL',
             defaultValue: false,
@@ -58,6 +59,24 @@ pipeline {
         stage('Package') {
             steps {
                 sh 'mvn package -DskipTests'
+            }
+        }
+
+        stage('Run with Config') {
+            steps {
+                script {
+                    if (!(params.ENVIRONMENT in ['dev', 'test'])) {
+                        error 'Допустимы только окружения dev и test'
+                    }
+                }
+                withCredentials([string(credentialsId: 'bike-rental-admin-token', variable: 'RENTAL_ADMIN_TOKEN')]) {
+                    sh '''
+                        set +x
+                        test -n "$RENTAL_ADMIN_TOKEN" || { echo 'Не задан токен администратора'; exit 1; }
+                        mvn -B exec:java -Dapp.config="config/$ENVIRONMENT.properties" \
+                            -Dapp.expectedEnvironment="$ENVIRONMENT"
+                    '''
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package model;
 
+
 public class Bicycle {
     private final int id;
     private final String model;
