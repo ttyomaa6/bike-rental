@@ -8,17 +8,10 @@ if [ ! -f "$source_jar" ]; then
     exit 1
 fi
 
-runtime=$(mvn -B -q exec:exec -Dexec.executable=echo '-Dexec.args=%classpath')
-case "$runtime" in
-    */target/classes:*) ;;
-    *) echo 'Не удалось определить зависимости JAR' >&2; exit 1 ;;
-esac
-
 output=target/lab7
 mkdir -p "$output"
 jar="$output/bike-rental.jar"
 cp "$source_jar" "$jar"
-classpath="$jar:${runtime#*:}"
 shasum -a 256 "$jar" | tee "$output/before.sha256"
 unset APP_CONFIG RENTAL_ADMIN_TOKEN
 
@@ -26,7 +19,7 @@ run_app() {
     name=$1
     shift
     echo "=== $name ==="
-    java -cp "$classpath" "$@" Application > "$output/$name.log" 2>&1 || {
+    java "$@" -jar "$jar" > "$output/$name.log" 2>&1 || {
         cat "$output/$name.log" >&2
         exit 1
     }
@@ -37,7 +30,7 @@ expect_error() {
     name=$1
     expected=$2
     shift 2
-    if java -cp "$classpath" "$@" Application > "$output/$name.log" 2>&1; then
+    if java "$@" -jar "$jar" > "$output/$name.log" 2>&1; then
         echo "Ошибка: $name не был отклонён" >&2
         exit 1
     fi
