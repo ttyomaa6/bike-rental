@@ -21,7 +21,7 @@ pipeline {
     environment {
         RENTAL_ENV = "${params.ENVIRONMENT}"
         LAB_EXPERIMENT = "${params.EXPERIMENT}"
-        DEPLOY_DIR = "${env.HOME}/JenkinsDeploy/bike-rental"
+        LIVE_DIR = "${env.HOME}/JenkinsDeploy/bike-rental"
     }
 
     stages {
@@ -101,6 +101,26 @@ pipeline {
 
         stage('Deploy') {
             steps {
+                script {
+                    env.DEPLOY_DIR = env.LIVE_DIR
+                    if (params.EXPERIMENT == 'bad-config') {
+                        // Проверяем откат на отдельном стенде с предыдущей версией.
+                        env.DEPLOY_DIR = sh(returnStdout: true, script: '''
+                            mkdir -p "$HOME/JenkinsDeploy"
+                            mktemp -d "${LIVE_DIR}-rollback.XXXXXX"
+                        ''').trim()
+                        sh '''
+                            mkdir -p "$DEPLOY_DIR/config"
+                            if [ -f "$LIVE_DIR/backup/previous-application.jar" ]; then
+                                cp "$LIVE_DIR/backup/previous-application.jar" "$DEPLOY_DIR/application.jar"
+                                cp "$LIVE_DIR/backup/config/dev.properties" "$LIVE_DIR/backup/config/test.properties" "$DEPLOY_DIR/config/"
+                            elif [ -f "$LIVE_DIR/application.jar" ]; then
+                                cp "$LIVE_DIR/application.jar" "$DEPLOY_DIR/application.jar"
+                                cp "$LIVE_DIR/config/dev.properties" "$LIVE_DIR/config/test.properties" "$DEPLOY_DIR/config/"
+                            fi
+                        '''
+                    }
+                }
                 sh 'sh scripts/deploy.sh deploy "$RENTAL_ENV"'
             }
         }
@@ -111,20 +131,20 @@ pipeline {
             }
         }
 
-        // Однократный эксперимент ЛР 8. Сборки с параметрами не запускают следующие.
         stage('Lab 8 experiment') {
             when {
                 allOf {
                     triggeredBy 'SCMTrigger'
                     expression { params.ENVIRONMENT == 'dev' && params.EXPERIMENT == 'normal' }
+                    expression { sh(returnStdout: true, script: 'git log -1 --format=%s').contains('[lab8-check]') }
                 }
             }
             steps {
                 build job: env.JOB_NAME, wait: false, parameters: [
-                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'normal')
+                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'bad-config')
                 ]
                 build job: env.JOB_NAME, wait: false, parameters: [
-                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'test-failure')
+                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'normal')
                 ]
             }
         }

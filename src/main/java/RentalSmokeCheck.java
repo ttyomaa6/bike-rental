@@ -26,8 +26,9 @@ final class RentalSmokeCheck {
         if (limit < Integer.MAX_VALUE) {
             expectRejection(service, customer, limit + 1, "Недопустимая продолжительность аренды");
         }
+        Bicycle first = new Bicycle(1, "Городской", BicycleStatus.AVAILABLE);
         for (int id = 0; id < capacity; id++) {
-            Bicycle bike = new Bicycle(id + 1, "Городской", BicycleStatus.AVAILABLE);
+            Bicycle bike = id == 0 ? first : new Bicycle(id + 1, "Городской", BicycleStatus.AVAILABLE);
             Rental rental = service.rent(customer, bike, limit);
             if (rental.getHours() != limit || !repository.hasActiveRental(bike.getId())
                     || bike.getStatus() != BicycleStatus.RENTED) {
@@ -36,11 +37,23 @@ final class RentalSmokeCheck {
         }
         // Запрашиваем другой, исправный велосипед, чтобы исключить отказ из-за его статуса.
         expectRejection(service, customer, 1, "Нет доступных велосипедов");
-        if (repository.activeRentalCount() != capacity) {
+        int active = repository.activeRentalCount();
+        if (active != capacity) {
             throw new IllegalStateException("Количество активных аренд не совпадает с размером парка");
         }
-        LOGGER.info("SMOKE OK environment={} active={} maxHours={}", config.environment(),
-                repository.activeRentalCount(), limit);
+        if (active > 0) {
+            service.returnBicycle(first);
+            if (repository.hasActiveRental(first.getId()) || first.getStatus() != BicycleStatus.AVAILABLE
+                    || repository.activeRentalCount() != active - 1) {
+                throw new IllegalStateException("Возврат не освободил место в парке");
+            }
+            service.rent(customer, first, 1);
+            if (!repository.hasActiveRental(first.getId()) || repository.activeRentalCount() != active) {
+                throw new IllegalStateException("Повторная выдача не подтверждена");
+            }
+            LOGGER.info("Проверены возврат и повторная выдача велосипеда № 1");
+        }
+        LOGGER.info("SMOKE OK environment={} active={} maxHours={}", config.environment(), active, limit);
     }
 
     private static void expectRejection(RentalService service, Customer customer, int hours, String reason) {
