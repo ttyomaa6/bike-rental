@@ -130,23 +130,5 @@ pipeline {
                 sh 'sh scripts/deploy.sh verify "$RENTAL_ENV" "$LAB_EXPERIMENT"'
             }
         }
-
-        stage('Lab 8 experiment') {
-            when {
-                allOf {
-                    triggeredBy 'SCMTrigger'
-                    expression { params.ENVIRONMENT == 'dev' && params.EXPERIMENT == 'normal' }
-                    expression { sh(returnStdout: true, script: 'git log -1 --format=%s').contains('[lab8-check]') }
-                }
-            }
-            steps {
-                build job: env.JOB_NAME, wait: false, parameters: [
-                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'bad-config')
-                ]
-                build job: env.JOB_NAME, wait: false, parameters: [
-                    string(name: 'ENVIRONMENT', value: 'test'), string(name: 'EXPERIMENT', value: 'normal')
-                ]
-            }
-        }
     }
 }

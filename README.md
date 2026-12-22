@@ -1,15 +1,88 @@
 # Аренда велосипедов
 
-ЛР № 7. Управление конфигурацией Java-приложения и разделение окружений, вариант 8.
+ЛР № 7 и № 8, вариант 8. Внешняя конфигурация и развертывание через Jenkins.
 Сервис создаёт и закрывает аренду, запрещает выдавать занятый велосипед
 или велосипед на обслуживании.
+
+## ЛР № 8. Развертывание и проверка JAR
+
+Из корня проекта на macOS с JDK 21 и Maven выполните
+
+```sh
+mvn -B clean verify
+sh scripts/lab7.sh
+sh scripts/lab8.sh
+```
+
+Maven Shade включает зависимости в `target/bike-rental-1.0-SNAPSHOT.jar`.
+Главный класс — `Application`. Оба файла в `config/` остаются внешними.
+Для самостоятельной проверки используйте
+
+```sh
+java -Dapp.config=config/dev.properties -jar target/bike-rental-1.0-SNAPSHOT.jar
+java -Dapp.config=config/test.properties -jar target/bike-rental-1.0-SNAPSHOT.jar --smoke
+```
+
+`scripts/lab8.sh` создаёт временный каталог за пределами проекта и печатает
+его путь. Там он развёртывает один JAR для двух профилей, меняет только
+копию dev на 3 велосипеда и 4 часа, затем проверяет откат при нулевом
+лимите. В этом опыте сообщение об ошибке ожидаемо. Итоговая строка
+«Откат подтверждён» появляется после сравнения JAR и обоих файлов настроек.
+В каталоге остаются `dev.log`, `test.log`, `changed.log`, `smoke.log` и `rollback.log`.
+
+### Что проверяет Jenkins
+
+На этапе **Deploy** скрипт `scripts/deploy.sh` проверяет наличие JAR и обоих
+файлов настроек, сохраняет предыдущую версию в `backup/` и сравнивает
+копии с исходными файлами через `cmp`. Параллельные сборки отключены.
+Обычная установка находится в `$HOME/JenkinsDeploy/bike-rental` на агенте.
+Здесь можно проверить установленную версию без Maven и исходников
+
+```sh
+cd "$HOME/JenkinsDeploy/bike-rental"
+java -Dapp.config=config/dev.properties -Dapp.expectedEnvironment=dev -jar application.jar --smoke
+java -Dapp.config=config/test.properties -Dapp.expectedEnvironment=test -jar application.jar --smoke
+```
+
+На этапе **Run and Verify** класс `RentalSmokeCheck` проверяет отказ при
+превышении срока, выдачу на максимальный срок, число активных аренд и
+отказ при исчерпании парка. Для непустого парка он проверяет возврат и
+повторную выдачу. Нужны одновременно код 0 и строка `SMOKE OK` с выбранным
+профилем. Каждый запуск заканчивается самостоятельно.
+
+| Параметр EXPERIMENT | Что должно произойти |
+| --- | --- |
+| `normal` | При `dev` в журнале `active=1 maxHours=2`, при `test` — `active=2 maxHours=6`. |
+| `test-failure` | В каталоге `target/profiles` тест получает test под именем dev. JUnit обнаруживает несовпадение. Package и Deploy пропускаются. |
+| `bad-config` | На отдельном стенде `bike-rental-rollback.*` скрипт портит только копию выбранного профиля. После ошибки запуска он возвращает JAR и оба профиля, повторяет проверку, а сборка получает FAILURE. |
+
+Для проверки отката Jenkins берёт за основу предыдущую версию из
+`backup/previous-application.jar` и `backup/config/`, при их отсутствии —
+текущую установку. При самом первом неудачном развёртывании скрипт удаляет
+непроверенные файлы. Сбой резервного копирования останавливает замену.
+Если процесс прервали между этапами, метка `.pending` блокирует новую
+установку до проверки текущих файлов и резервной копии.
+
+### Проверки в Lab3-BikeRental от 22.12.2026
+
+| Сборки Jenkins | Наблюдаемый результат |
+| --- | --- |
+| № 18 | ЛР № 7, коммит `8dc4e5d`. Прошли 24 теста, загружен dev, выполнен досрочный возврат. |
+| № 19 и № 20 | ЛР № 8, `83b357a`. При одном SHA-256 `4b5ab59a…` подтверждены пределы 1/2 ч и 2/6 ч. |
+| № 21 | Ошибка профиля в JUnit. Package, Deploy и Run and Verify пропущены. |
+| № 22 | Коммит `cac1550`. Установлен JAR `933d70e8…`, в dev проверены возврат и повторная выдача. |
+| № 23 | На отдельном стенде нулевой срок вызвал ошибку. После отката восстановлен `4b5ab59a…`, проверка test прошла. Итог сборки — FAILURE. |
+| № 24 | Новая версия `933d70e8…` прошла проверку test. Все 29 тестов успешны, нарушений Checkstyle нет. |
+
+Префиксы SHA-256 приведены для поиска в Console Output. В следующих сборках
+резервная копия обновляется, поэтому для сравнения разных версий используйте журнал № 23.
 
 ## ЛР № 7. Конфигурация и окружения
 
 Для запуска нужны JDK 21 и Maven. Выполняйте команды из корня проекта.
 
 ```sh
-mvn -B compile checkstyle:check test package
+mvn -B verify
 mvn -B exec:java -Dapp.config=config/dev.properties
 APP_CONFIG=config/test.properties mvn -B exec:java
 ```
@@ -45,8 +118,7 @@ RENTAL_ADMIN_TOKEN="$(uuidgen)" mvn -B exec:java -Dapp.config=config/test.proper
 ### Эксперимент без пересборки
 
 После `mvn package` выполните `sh scripts/lab7.sh`. Скрипт копирует готовый JAR
-и профиль `dev` в `target/lab7`, получает пути к зависимостям через Maven и
-запускает `Application` через `java` с копией JAR вместо `target/classes`.
+и профиль `dev` в `target/lab7`, затем выполняет `java -jar` с копией JAR.
 Он меняет только копию файла настроек, сравнивает SHA-256 и проверяет журналы.
 
 | Запуск | Что произошло | Журнал в `target/lab7` |
@@ -57,10 +129,8 @@ RENTAL_ADMIN_TOKEN="$(uuidgen)" mvn -B exec:java -Dapp.config=config/test.proper
 | Нет пути или окружение не совпадает | Запуск прерван с ненулевым кодом. | `no-path.log`, `mismatch.log` |
 | Отрицательный парк или нулевой лимит часов | Запуск прерван с указанием некорректного ключа. | `negative.log`, `zero.log` |
 
-При проверке 15.12.2026 SHA-256 до и после опыта совпал:
-`03bc4f31fc7a45bf17e27cee3df5e14df2448fc2364c143f55300e926df97d8d`.
-После новой сборки хеш может отличаться. Сравнивайте `before.sha256` и
-`after.sha256` одного запуска. Все 24 теста прошли, Checkstyle ошибок не нашёл.
+Сравнивайте `before.sha256` и `after.sha256` одного запуска.
+Версия с зависимостями из ЛР № 8 имеет другую контрольную сумму.
 
 Для Docker Compose по умолчанию выбран `dev`. Чтобы подключить второй файл
 в режиме мониторинга, выполните `APP_ENV=test docker compose up -d`.
@@ -189,7 +259,8 @@ mvn verify
 Она читает `Jenkinsfile` из ветки `main` репозитория
 <https://github.com/ttyomaa6/bike-rental> и опрашивает Git каждую минуту.
 
-Порядок этапов: Checkout → Build → Static Analysis → Test → Conditional → Package → Run with Config.
+Этапы идут в порядке Checkout → Build → Static Analysis → Test → Conditional →
+Package → Run with Config → Deploy → Run and Verify.
 Этап Conditional сохранён из предыдущей лабораторной и по умолчанию пропускается.
 Static Analysis вызывает `mvn checkstyle:check`; XML-отчёт сохраняется
 в артефактах Jenkins даже при ошибке. При нарушении правил Maven возвращает
@@ -204,11 +275,11 @@ Static Analysis вызывает `mvn checkstyle:check`; XML-отчёт сохр
    `Jenkinsfile`. Если параметр ещё не появился, обновите страницу задания.
 3. Через **Build with Parameters** выполните два запуска: `ENVIRONMENT=dev`
    и `ENVIRONMENT=test`. Сверьте коммит в Checkout, результат Checkstyle,
-   24 теста и создание JAR. В **Run with Config** сравните выдачи на 3 часа
+   29 тестов и создание JAR. В **Run with Config** сравните выдачи на 3 часа
    с таблицей эксперимента. Убедитесь, что секрет не выводится в Console Output.
-4. В последнем этапе `withCredentials` передаёт `RENTAL_ADMIN_TOKEN` только
+4. На этапе **Run with Config** блок `withCredentials` передаёт `RENTAL_ADMIN_TOKEN` только
    на время запуска. Выбор ограничен `dev` и `test`. Неверный файл или
-   несовпадение профиля приводит к ошибке Maven и останавливает Pipeline.
+   несовпадение профиля приводит к ошибке запуска и останавливает Pipeline.
 
 ## Эксперимент с нарушением для ЛР № 5
 
