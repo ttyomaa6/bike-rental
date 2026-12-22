@@ -15,6 +15,10 @@ pipeline {
         )
     }
 
+    environment {
+        RENTAL_ENV = "${params.ENVIRONMENT}"
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -73,8 +77,8 @@ pipeline {
                     sh '''
                         set +x
                         test -n "$RENTAL_ADMIN_TOKEN" || { echo 'Не задан токен администратора'; exit 1; }
-                        mvn -B exec:java -Dapp.config="config/$ENVIRONMENT.properties" \
-                            -Dapp.expectedEnvironment="$ENVIRONMENT"
+                        mvn -B exec:java -Dapp.config="config/$RENTAL_ENV.properties" \
+                            -Dapp.expectedEnvironment="$RENTAL_ENV"
                     '''
                 }
             }
